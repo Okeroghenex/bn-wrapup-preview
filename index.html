@@ -480,9 +480,12 @@ function startScreen() {
     // (base 1.3) so the pattern always covers the frame edges; no circle wipe — the new colour cuts in
     if (!first) t.fromTo(logo, { scale: 1.12 }, { scale: 1, duration: .7, ease: "back.out(2)" }, .1);
     gsap.set([pa, pb], { scale: 1.3 });
-    t.from(pa, { x: -1300 * dir, y: -500, skewX: 35 * dir, scaleX: 2.1, duration: .75, ease: "expo.out" }, 0)
-     .from(pb, { x: 1300 * dir, y: 500, skewX: 35 * dir, scaleX: 2.1, duration: .75, ease: "expo.out" }, .06)
-     .to([pa, pb], { scale: 1.45, rotation: 3 * dir, duration: 1.6, ease: "sine.inOut" }, .9)
+    // shards slide in along their own diagonal (edges run ~35° up to the right), so the band between them
+    // keeps its width and no gap opens: top shard from the top-right, bottom shard from the bottom-left
+    const DX = Math.cos(35 * Math.PI / 180) * 1700, DY = Math.sin(35 * Math.PI / 180) * 1700;
+    t.from(pa, { x: DX, y: -DY, duration: .9, ease: "expo.out" }, 0)
+     .from(pb, { x: -DX, y: DY, duration: .9, ease: "expo.out" }, .04)
+     .to([pa, pb], { scale: 1.4, duration: 1.6, ease: "sine.inOut" }, .9)
      .add(() => { while (cols.children.length > 2) cols.firstChild.remove(); });
     k++; cycleCall = gsap.delayedCall(1.7, cycle);
   };
