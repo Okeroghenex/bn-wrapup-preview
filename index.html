@@ -269,14 +269,14 @@ function screen4() {
     .from(bL, { scaleY: 0, transformOrigin: "50% 100%", duration: .55, ease: "expo.out", stagger: .06 }, .25)
   // script name writes itself on
     .fromTo(el.querySelector(".nm"), { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 1.1, ease: "power2.inOut" }, .7)
-  // the white name slams in, camera shakes
-    .from(el.querySelector(".big"), { scale: 3.4, opacity: 0, duration: .45, ease: "expo.out" }, 1.45);
-  shake(tl, el.querySelector(".cam"), 1.55, 12, 6);
-  // breathing hold: the stretched words pump slowly
-  tl.to([top, bot], { scaleY: 1.04, transformOrigin: "50% 50%", duration: 1.4, ease: "sine.inOut", yoyo: true, repeat: 1 }, 2.0);
+  // the white name scales down into place (smooth, no shake) while the stretched names behind
+  // keep scaling up for the rest of the slide: one continuous counter-motion, nothing extra
+    .fromTo(el.querySelector(".big"), { scale: 2.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 1.3, ease: "power3.out" }, 1.25)
+    .fromTo(el.querySelector(".cam"), { scale: 1 }, { scale: 1.14, duration: 3.6, ease: "sine.out", transformOrigin: "540px 960px" }, 1.0);
   popButton(tl, el, 1.9);
-  tl.to([top, bot], { x: (i) => i ? 1200 : -1200, skewX: -30, duration: .45, ease: "expo.in" }, 4.55)
-    .to(el.querySelector(".big"), { scale: .2, opacity: 0, duration: .35, ease: "expo.in" }, 4.6);
+  // exit: same counter-motion, faster — background names grow past the frame, the white name shrinks, all fade
+  tl.to(el.querySelector(".cam"), { scale: 1.45, opacity: 0, duration: .45, ease: "power2.in", transformOrigin: "540px 960px" }, 4.4)
+    .to([el.querySelector(".big"), el.querySelector(".nm")], { scale: .7, opacity: 0, duration: .45, ease: "power2.in" }, 4.4);
   return { el, tl, hold: 2.1, dur: 4.85, mount: () => { top.fit(); bot.fit(); } };
 }
 
