@@ -376,15 +376,43 @@ const buildItems = () => ITEMS = [
   ...storyPages(),
 ];
 
-// ---------- music (same track for everyone: assets/audio/story.m4a, 40 s, fades baked in) ----------
-const music = window.MUSIC ? new Audio(window.MUSIC) : null;
-if (music) { music.preload = "auto"; music.volume = 1; music.loop = true; }
-let muted = false;
+// ---------- music (same track for everyone: assets/audio/story.m4a) ----------
+// The file is a seamless 24-bar loop of the song from 0:13 (66.994 s, crossfade baked into its head).
+// It plays through Web Audio: buffer loops are gapless (an <audio loop> leaves a gap), the gain node does fades
+// and mute (iPhones ignore audio.volume), and suspend/resume pauses it.
+const LOOP_SECS = 2954442 / 44100, AAC_PRIMING_SECS = 2112 / 44100;   // in seconds: browsers resample (often to 48 kHz)
+const AC = window.AudioContext || window.webkitAudioContext;
+const actx = window.MUSIC && AC ? new AC() : null;
+let musicBuf = null, msrc = null, mgain = null, muted = false, faded = false;
+if (actx) {
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}   // iPhone: play even on silent mode
+  mgain = actx.createGain(); mgain.connect(actx.destination);
+  fetch(window.MUSIC).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no)))
+    .then(buf => { musicBuf = buf; startTrack(); }).catch(() => {});
+}
+function startTrack() {             // (re)start the loop from 0:13 with a short fade-in
+  if (!musicBuf) return;
+  if (msrc) { try { msrc.stop(); } catch {} msrc.disconnect(); }
+  msrc = actx.createBufferSource(); msrc.buffer = musicBuf; msrc.loop = true;
+  // if the browser kept the encoder's priming samples, skip them so the loop points stay exact
+  const pad = musicBuf.duration - LOOP_SECS > .02 ? AAC_PRIMING_SECS : 0;
+  msrc.loopStart = pad; msrc.loopEnd = Math.min(musicBuf.duration, pad + LOOP_SECS);
+  msrc.connect(mgain); msrc.start(0, pad);
+  const t = actx.currentTime; faded = false;
+  mgain.gain.cancelScheduledValues(t); mgain.gain.setValueAtTime(0, t); mgain.gain.linearRampToValueAtTime(muted ? 0 : 1, t + .5);
+}
+function musicPlay() { if (actx && !faded) actx.resume().catch(() => {}); }
+function musicPause() { if (actx && actx.state === "running") actx.suspend().catch(() => {}); }
+function fadeMusic(secs = 2.5) {    // the last slide: fade out, then stop
+  if (!actx || faded) return; faded = true;
+  const t = actx.currentTime; mgain.gain.cancelScheduledValues(t); mgain.gain.setValueAtTime(mgain.gain.value, t); mgain.gain.linearRampToValueAtTime(0, t + secs);
+  gsap.delayedCall(secs + .1, () => { if (faded) musicPause(); });
+}
+function restartMusic() { if (!actx) return; startTrack(); actx.resume().catch(() => {}); }
 const muteBtn = h(`<button id="mute" aria-label="Mute music"><svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="#fff"/><path class="w1" d="M16.5 9a4 4 0 0 1 0 6"/><path class="w2" d="M19 6.5a7.5 7.5 0 0 1 0 11"/><path class="x" d="M16 9l5 6M21 9l-5 6" style="display:none"/></svg></button>`);
-function musicPlay() { if (music && !muted) music.play().catch(() => {}); }
-function musicPause() { music && music.pause(); }
 function setMuted(m) {
-  muted = m; if (music) music.muted = m;
+  muted = m;
+  if (mgain && !faded) { const t = actx.currentTime; mgain.gain.cancelScheduledValues(t); mgain.gain.setTargetAtTime(m ? 0 : 1, t, .06); }
   muteBtn.querySelector(".x").style.display = m ? "" : "none";
   muteBtn.querySelectorAll(".w1,.w2").forEach(e => e.style.display = m ? "none" : "");
   if (!m) musicPlay();
@@ -414,6 +442,8 @@ function show(i) {
   // move on exactly at the slide's own length; long background loops (e.g. the 12 s ray spin)
   // must never hold a slide on screen past its time
   const me = cur;
+  if (idx === ITEMS.length - 1) cur.tl.call(() => { if (cur === me) fadeMusic(2.5); }, null, Math.max(0, cur.dur - 2.5));
+  else if (faded && started) restartMusic();   // went back from the last slide after the fade
   cur.tl.call(() => { if (cur !== me) return; if (idx < ITEMS.length - 1) show(idx + 1); else { ended = true; cur.tl.pause(); } }, null, cur.dur);
   const b = cur.el.querySelector(".share");
   if (b) { b.addEventListener("pointerdown", e => e.stopPropagation()); b.addEventListener("click", e => { e.stopPropagation(); openShare(); }); }
@@ -423,7 +453,7 @@ gsap.ticker.add(() => { if (cur) fills[idx].style.width = Math.min(100, cur.tl.t
 
 function prev() { show(cur && cur.tl.time() > 1.2 ? idx : idx - 1); }
 function next() {
-  if (idx === ITEMS.length - 1) { if (music) music.currentTime = 0; musicPlay(); show(0); } else show(idx + 1);
+  if (idx === ITEMS.length - 1) { restartMusic(); show(0); } else show(idx + 1);
 }
 function bindTap(zone, fn) {
   zone.addEventListener("pointerdown", () => { heldPause = false; holdTimer = setTimeout(() => { heldPause = true; cur && cur.tl.pause(); musicPause(); }, 220); });
@@ -546,7 +576,7 @@ function startScreen() {
 }
 async function begin() {
   if (started) return; started = true;
-  if (music && music.paused && !muted) music.play().catch(() => {});   // already playing from the start screen in most cases
+  musicPlay();   // already playing from the start screen in most cases; this tap unlocks it otherwise
   await fontsReady;
   cycleCall && cycleCall.kill();
   const logo = startEl.querySelector(".logo"), cols = startEl.querySelector(".cols");
@@ -566,15 +596,15 @@ startEl.addEventListener("touchmove", e => e.preventDefault(), { passive: false 
 startScreen();
 // Music starts on the start screen. Browsers block sound until the viewer touches the page, so try
 // at once, and if that is refused start on the very first touch/key anywhere (finger down, before the tap ends).
-if (music) {
+if (actx) {
   stage.appendChild(muteBtn);
-  const kick = () => { if (!muted && music.paused) music.play().catch(() => {}); };
-  (muted ? Promise.resolve() : music.play()).catch(() => {
-    ["pointerdown", "touchstart", "keydown"].forEach(ev => document.addEventListener(ev, kick, { once: true, capture: true }));
-  });
+  // try at once; browsers that block sound until a touch get it on the first touch/key anywhere
+  actx.resume().catch(() => {});
+  const kick = () => { if (actx.state !== "running" && !faded) actx.resume().catch(() => {}); };
+  ["pointerdown", "touchstart", "touchend", "click", "keydown"].forEach(ev => document.addEventListener(ev, kick, { capture: true }));
 }
 // debug / review: ?s=3&t=1.5 jumps to screen 3 at 1.5s and pauses
-window.WRAP = { show, get music() { return music; }, get items() { return ITEMS; }, get cur() { return cur; },
+window.WRAP = { show, get music() { return { state: actx && actx.state, time: actx && actx.currentTime, gain: mgain && mgain.gain.value, buf: musicBuf && musicBuf.length, loopStart: msrc && msrc.loopStart, loopEnd: msrc && msrc.loopEnd }; }, get items() { return ITEMS; }, get cur() { return cur; },
   at: async (s, t) => { await fontsReady; $("#start") && $("#start").remove(); show(s); cur.tl.seek(t, false).pause(); await new Promise(r => setTimeout(r, 250)); return s + "@" + t; } };
 const q = new URLSearchParams(location.search);
 if (q.has("s")) fontsReady.then(() => { $("#start").remove(); show(+q.get("s")); if (q.has("t")) { cur.tl.seek(+q.get("t")).pause(); } });
