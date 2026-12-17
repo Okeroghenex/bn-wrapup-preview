@@ -46,7 +46,7 @@ html,body{height:100%;background:#000;overflow:hidden;-webkit-user-select:none;u
 #bars{position:absolute;left:28px;right:28px;top:26px;display:flex;gap:10px;z-index:20;pointer-events:none}
 #bars i{flex:1;height:7px;border-radius:4px;background:rgba(255,255,255,.35);overflow:hidden}
 #bars i b{display:block;height:100%;width:0;background:#fff}
-#tapL,#tapR{position:absolute;top:0;bottom:0;z-index:10}
+#tapL,#tapR{position:absolute;top:0;bottom:0;z-index:10;touch-action:none;-webkit-user-select:none;user-select:none}
 #tapL{left:0;width:30%}#tapR{right:0;width:70%}
 #start{position:absolute;inset:0;z-index:30;overflow:hidden;cursor:pointer;background:#EC1F2B;touch-action:none}
 #start .cl svg path{fill:currentColor}
@@ -151,7 +151,7 @@ function rise(tl, root, at, { dur = .8, line = .16, word = .025 } = {}) {
 }
 function riseOut(tl, root, at) {
   [...root.querySelectorAll(".rl")].forEach((l, i) => tl.to(l.querySelectorAll(".w"),
-    { yPercent: -115, duration: .38, ease: "power3.in", stagger: .012 }, at + i * .05));
+    { yPercent: -115, duration: .3, ease: "power2.in", stagger: .01 }, at + i * .04));
 }
 // share-state footer (from the Illustrator share artboards): BN badge (white circle, letters cut out) bottom-left, title bottom-right
 const shareBtn = () => `<button class="share">Share this story</button><div class="footer"><div class="badge">${AS.badge}</div><div class="ftxt">BELLANAIJA WRPUP’26</div></div>`;
@@ -168,7 +168,8 @@ function boil(tl, targets, at, len, amt = 3) {
 }
 function popButton(tl, el, at) {
   const b = el.querySelector(".share"); if (!b) return;
-  tl.fromTo(b, { y: 160, scale: .6, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: .6, ease: "back.out(1.8)" }, at);
+  // soft: stays in place, fades 0 → 100% with a very slight scale-up
+  tl.fromTo(b, { scale: .94, opacity: 0 }, { scale: 1, opacity: 1, duration: .7, ease: "power2.out" }, at);
 }
 
 // ---------- infinite text tunnel (from the first 2s of the AF1Q reference) ----------
@@ -243,8 +244,9 @@ function tunnelScreen(withPhoto) {
     .fromTo(card, { scale: .06, rotation: -16 }, { scale: 1, rotation: 0, duration: 1, ease: "expo.out" }, .12)
     .fromTo(img, { scale: 1.35 }, { scale: 1, duration: 4.4, ease: "power2.out" }, .12);
   popButton(tl, el, 1.1);
-  tl.to(card, { scale: .94, duration: .35, ease: "power2.in" }, 4.15);
-  return { el, tl, hold: 1.8, dur: 4.5 };
+  tl.to(card, { scale: .9, rotation: 4, duration: .35, ease: "power2.in" }, 4.1)
+    .to(T, { phase: 1.4, twist: 6, duration: .4, ease: "power3.in", onUpdate: T.render }, 4.05);
+  return { el, tl, hold: 1.8, dur: 4.4 };
 }
 
 function screen4() {
@@ -275,7 +277,7 @@ function screen4() {
   popButton(tl, el, 1.9);
   tl.to([top, bot], { x: (i) => i ? 1200 : -1200, skewX: -30, duration: .45, ease: "expo.in" }, 4.55)
     .to(el.querySelector(".big"), { scale: .2, opacity: 0, duration: .35, ease: "expo.in" }, 4.6);
-  return { el, tl, hold: 2.1, dur: 5.0, mount: () => { top.fit(); bot.fit(); } };
+  return { el, tl, hold: 2.1, dur: 4.85, mount: () => { top.fit(); bot.fit(); } };
 }
 
 // Quote pages. variant "green" = screen 5 design, "red" = screen 6 design.
@@ -305,13 +307,13 @@ function quoteScreen(lines, variant) {
     tl.fromTo(rays, { y: 700, rotation: 120 }, { y: 0, rotation: 0, duration: 1.2, ease: "expo.out", transformOrigin: origin }, 0)
       .to(rays, { rotation: -25, duration: 12, ease: "none", transformOrigin: origin }, 1.2);
   }
-  tl.fromTo(el.querySelector(".nm"), { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 1, ease: "power2.inOut" }, .25);
-  const built = rise(tl, quote, .7);
+  tl.fromTo(el.querySelector(".nm"), { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: .9, ease: "power2.inOut" }, 0);
+  const built = rise(tl, quote, .12);
   popButton(tl, el, built - .1);
   const end = built + read;
-  riseOut(tl, quote, end);
+  riseOut(tl, quote, end + .1);
   tl.to(rays, green ? { scale: 0, duration: .45, ease: "expo.in", transformOrigin: origin } : { y: 700, duration: .45, ease: "expo.in" }, end);
-  return { el, tl, hold: built + .2, dur: end + .55 };
+  return { el, tl, hold: built + .2, dur: end + .1 + lines.length * .04 + .28 };   // cut as the last line leaves: no empty frame
 }
 
 // Story pages (screen 7). Overflowing body text continues on duplicate frames with "…".
@@ -323,10 +325,10 @@ function storyPages() {
     ls = ls.slice();
     if (i > 0) ls[0] = "…" + ls[0];
     if (i < pages.length - 1) ls[ls.length - 1] = ls[ls.length - 1].replace(/[\s.,;:]+$/, "") + "…";
-    return storyScreen(ls, i);
+    return storyScreen(ls, i, i === pages.length - 1);
   });
 }
-function storyScreen(bodyLines, page) {
+function storyScreen(bodyLines, page, last) {
   TRACK = -2.25; const tLines = wrap(P.storyTitle, "700 45px 'Eurostile Ext'", 870); TRACK = 0;
   const el = h(`<section class="screen">${svg(AS.s7bg, "bg7")}${svg(AS.panel7, "panel")}${svg(AS.logo7, "logo")}
     <div class="photo" style="left:200px;top:273px;width:681px;height:1087px"><img src="${P.photo2}"></div>
@@ -348,14 +350,14 @@ function storyScreen(bodyLines, page) {
   } else {
     tl.fromTo(img, { scale: 1.08 }, { scale: 1, duration: 5, ease: "power2.out" }, 0);
   }
-  const t0 = fresh ? .85 : .1;
+  const t0 = fresh ? .4 : .05;
   const tEnd = rise(tl, el.querySelector(".ttl"), t0);
   const built = rise(tl, el.querySelector(".body"), tEnd - .25, { dur: .7, line: .13, word: .012 });
   boil(tl, parts, 1.2, 6, 2);
   popButton(tl, el, built - .2);
   const words = (P.storyTitle + " " + bodyLines.join(" ")).split(/\s+/).length;
   const end = built + 2 + words * .22;
-  riseOut(tl, el.querySelector(".txt"), end - .45);
+  if (!last) riseOut(tl, el.querySelector(".txt"), end - .52);   // the final frame stays full
   return { el, tl, hold: built + .15, dur: end, story: true };
 }
 
@@ -396,14 +398,23 @@ function show(i) {
 gsap.ticker.add(() => { if (cur) fills[idx].style.width = Math.min(100, cur.tl.time() / cur.dur * 100) + "%"; });
 
 function prev() { show(cur && cur.tl.time() > 1.2 ? idx : idx - 1); }
+function next() { show(idx === ITEMS.length - 1 ? 0 : idx + 1); }
 function bindTap(zone, fn) {
   zone.addEventListener("pointerdown", () => { heldPause = false; holdTimer = setTimeout(() => { heldPause = true; cur && cur.tl.pause(); }, 220); });
-  zone.addEventListener("pointerup", () => { clearTimeout(holdTimer); if (heldPause) { cur && !ended && cur.tl.play(); } else fn(); });
+  zone.addEventListener("pointerup", () => { clearTimeout(holdTimer); if (swiped) return; if (heldPause) { cur && !ended && cur.tl.play(); } else fn(); });
   zone.addEventListener("pointerleave", () => { clearTimeout(holdTimer); if (heldPause && cur && !ended) cur.tl.play(); heldPause = false; });
 }
-bindTap($("#tapL"), prev); bindTap($("#tapR"), () => { if (idx === ITEMS.length - 1) { show(0); } else next(); });
+bindTap($("#tapL"), prev); bindTap($("#tapR"), next);
+// swipe left = next, swipe right = back (taps still work: left 30% back, right 70% forward)
+let sx0 = null, sy0 = null, swiped = false;
+stage.addEventListener("pointerdown", e => { sx0 = e.clientX; sy0 = e.clientY; swiped = false; }, true);
+stage.addEventListener("pointerup", e => {
+  if (sx0 === null || !cur || $("#start")) return;
+  const dx = e.clientX - sx0, dy = e.clientY - sy0; sx0 = null;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) { swiped = true; clearTimeout(holdTimer); heldPause = false; dx < 0 ? next() : show(idx - 1); }
+}, true);
 addEventListener("keydown", e => {
-  if (e.key === "ArrowRight") idx === ITEMS.length - 1 ? show(0) : show(idx + 1);
+  if (e.key === "ArrowRight") next();
   if (e.key === "ArrowLeft") prev();
   if (e.key === " ") cur && (cur.tl.paused() ? cur.tl.play() : cur.tl.pause());
 });
