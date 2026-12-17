@@ -384,7 +384,15 @@ const buildItems = () => ITEMS = [
 const LOOP_SECS = 2954442 / 44100, AAC_PRIMING_SECS = 2112 / 44100;   // in seconds: browsers resample (often to 48 kHz)
 const AC = window.AudioContext || window.webkitAudioContext;
 const actx = window.MUSIC && AC ? new AC() : null;
-let musicBuf = null, msrc = null, mgain = null, muted = false, faded = false;
+let musicBuf = null, msrc = null, mgain = null, muted = false, faded = false, trackT0 = 0;
+// beat grid of the loop (measured): 86 BPM, first beat at 0.262 s, bars start on the 4th of those (2.356 s)
+const BEAT = LOOP_SECS / 96, BEAT_PHASE = .262;
+function untilBeat() {   // seconds until the next beat is heard (allowing for the speaker delay)
+  const lat = actx.outputLatency || actx.baseLatency || 0;
+  const p = actx.currentTime - trackT0 - lat;
+  let d = BEAT - (((p - BEAT_PHASE) % BEAT) + BEAT) % BEAT;
+  return d < .12 ? d + BEAT : d;
+}
 if (actx) {
   try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}   // iPhone: play even on silent mode
   mgain = actx.createGain(); mgain.connect(actx.destination);
@@ -398,7 +406,7 @@ function startTrack() {             // (re)start the loop from 0:13 with a short
   // if the browser kept the encoder's priming samples, skip them so the loop points stay exact
   const pad = musicBuf.duration - LOOP_SECS > .02 ? AAC_PRIMING_SECS : 0;
   msrc.loopStart = pad; msrc.loopEnd = Math.min(musicBuf.duration, pad + LOOP_SECS);
-  msrc.connect(mgain); msrc.start(0, pad);
+  msrc.connect(mgain); msrc.start(0, pad); trackT0 = actx.currentTime;
   const t = actx.currentTime; faded = false;
   mgain.gain.cancelScheduledValues(t); mgain.gain.setValueAtTime(0, t); mgain.gain.linearRampToValueAtTime(muted ? 0 : 1, t + .5);
 }
@@ -539,6 +547,7 @@ const fontsReady = Promise.all([prepPhotos(), ...["142px Anton", "100px Gloriant
 const PAIRS = [["#EC1F2B", "#FF0076"], ["#005CFF", "#00E7FF"], ["#FF6701", "#AD27E5"], ["#05A524", "#FDE600"], ["#9169FF", "#2500AD"]];
 const startEl = $("#start");
 let startTL = null, cycleCall = null, started = false;
+let addPair = () => {};
 function startScreen() {
   startEl.innerHTML = `<div class="cols fill"></div>${svg(AS.logo, "logo")}
     <div class="cta"><div class="arrow">↑</div>Tap or swipe up to start</div><div class="fill flash" style="background:#fff;opacity:0"></div>`;
@@ -553,8 +562,8 @@ function startScreen() {
   gsap.to(parts, { x: () => rand(-2.5, 2.5), y: () => rand(-2.5, 2.5), rotation: () => rand(-1, 1), transformOrigin: "50% 50%",
     duration: .125, ease: "steps(1)", repeat: -1, repeatRefresh: true, delay: 1.2 });
   let k = 0;
-  const cycle = () => {
-    const [bg, fg] = PAIRS[k % PAIRS.length], first = k === 0, dir = k % 2 ? -1 : 1;
+  addPair = (fast) => {
+    const [bg, fg] = PAIRS[k % PAIRS.length], first = k === 0;
     const layer = h(`<div class="fill cl" style="background:${bg};color:${fg}">${svg(AS.pinkA, "pa")}${svg(AS.pinkB, "pb")}</div>`);
     cols.appendChild(layer);
     const pa = layer.querySelector(".pa"), pb = layer.querySelector(".pb");
@@ -562,27 +571,44 @@ function startScreen() {
     const t = gsap.timeline();
     // previous motion (shards whip in from opposite sides with a stretch smear), but everything is scaled up
     // (base 1.3) so the pattern always covers the frame edges; no circle wipe — the new colour cuts in
-    if (!first) t.fromTo(logo, { scale: 1.12 }, { scale: 1, duration: .7, ease: "back.out(2)" }, .1);
+    if (!first && !fast) t.fromTo(logo, { scale: 1.12 }, { scale: 1, duration: .7, ease: "back.out(2)" }, .1);
     gsap.set([pa, pb], { scale: 1.3 });
     // shards slide in along their own diagonal (edges run ~35° up to the right), so the band between them
     // keeps its width and no gap opens: top shard from the top-right, bottom shard from the bottom-left
     const DX = Math.cos(35 * Math.PI / 180) * 1700, DY = Math.sin(35 * Math.PI / 180) * 1700;
-    t.from(pa, { x: DX, y: -DY, duration: .9, ease: "expo.out" }, 0)
-     .from(pb, { x: -DX, y: DY, duration: .9, ease: "expo.out" }, .04)
+    const sd = fast ? .5 : .9;   // on the beat (lead-in) the shards land faster
+    t.from(pa, { x: DX, y: -DY, duration: sd, ease: "expo.out" }, 0)
+     .from(pb, { x: -DX, y: DY, duration: sd, ease: "expo.out" }, fast ? .02 : .04)
      .to([pa, pb], { scale: 1.4, duration: 1.6, ease: "sine.inOut" }, .9)
      .add(() => { while (cols.children.length > 2) cols.firstChild.remove(); });
-    k++; cycleCall = gsap.delayedCall(1.7, cycle);
+    k++;
   };
+  const cycle = () => { addPair(false); cycleCall = gsap.delayedCall(1.7, cycle); };
   cycle();
 }
 async function begin() {
   if (started) return; started = true;
-  musicPlay();   // already playing from the start screen in most cases; this tap unlocks it otherwise
-  await fontsReady;
   cycleCall && cycleCall.kill();
+  // the tap that unlocks the sound: wait (briefly) for the audio to actually start
+  if (actx && !faded) await Promise.race([actx.resume().catch(() => {}), new Promise(r => setTimeout(r, 450))]);
   const logo = startEl.querySelector(".logo"), cols = startEl.querySelector(".cols");
+  // SOUND LEAD-IN: once the music is running, the screen locks to its beat for one bar (4 beats):
+  // every beat cuts to the next colour pair and punches the logo, harder each time; the punch-through
+  // into the tunnel lands on the next bar. Without sound (still decoding, blocked) it goes straight in.
+  let exitAt = 0;
+  if (actx && musicBuf && actx.state === "running") {
+    const d0 = untilBeat(), lead = gsap.timeline();
+    lead.to(".cta", { yPercent: -60, opacity: 0, duration: .35, ease: "power3.in" }, 0);
+    [1.08, 1.12, 1.17, 1.24].forEach((s, i) => {
+      const at = d0 + i * BEAT;
+      lead.add(() => addPair(true), at)
+          .fromTo(logo, { scale: s }, { scale: 1, duration: BEAT * .9, ease: "expo.out", immediateRender: false }, at);
+    });
+    exitAt = d0 + 4 * BEAT - .42;   // so the white flash hits on the downbeat
+  }
+  await fontsReady;
   // exit: camera punches through the logo into the tunnel
-  gsap.timeline({ onComplete: () => { gsap.killTweensOf(startEl.querySelectorAll("*")); startEl.remove(); } })
+  gsap.timeline({ delay: exitAt, onComplete: () => { gsap.killTweensOf(startEl.querySelectorAll("*")); startEl.remove(); } })
     .to(".cta", { yPercent: -80, opacity: 0, duration: .3, ease: "power3.in" }, 0)
     .to(logo, { scale: 9, opacity: 0, duration: .5, ease: "expo.in" }, 0)
     .to(cols, { scale: 2.4, rotation: 8, duration: .5, ease: "expo.in", transformOrigin: "540px 960px" }, 0)
@@ -605,7 +631,8 @@ if (actx) {
   ["pointerdown", "touchstart", "touchend", "click", "keydown"].forEach(ev => document.addEventListener(ev, kick, { capture: true }));
 }
 // debug / review: ?s=3&t=1.5 jumps to screen 3 at 1.5s and pauses
-window.WRAP = { show, get music() { return { state: actx && actx.state, time: actx && actx.currentTime, gain: mgain && mgain.gain.value, buf: musicBuf && musicBuf.length, loopStart: msrc && msrc.loopStart, loopEnd: msrc && msrc.loopEnd }; }, get items() { return ITEMS; }, get cur() { return cur; },
+window.WRAP = { show, get beatPos() { return actx ? (((actx.currentTime - trackT0 - (actx.outputLatency || actx.baseLatency || 0) - BEAT_PHASE) % BEAT) + BEAT) % BEAT : null; },
+  get music() { return { state: actx && actx.state, time: actx && actx.currentTime, gain: mgain && mgain.gain.value, buf: musicBuf && musicBuf.length, loopStart: msrc && msrc.loopStart, loopEnd: msrc && msrc.loopEnd }; }, get items() { return ITEMS; }, get cur() { return cur; },
   at: async (s, t) => { await fontsReady; $("#start") && $("#start").remove(); show(s); cur.tl.seek(t, false).pause(); await new Promise(r => setTimeout(r, 250)); return s + "@" + t; } };
 const q = new URLSearchParams(location.search);
 if (q.has("s")) fontsReady.then(() => { $("#start").remove(); show(+q.get("s")); if (q.has("t")) { cur.tl.seek(+q.get("t")).pause(); } });
