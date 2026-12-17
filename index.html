@@ -46,9 +46,13 @@ html,body{height:100%;background:#000;overflow:hidden;-webkit-user-select:none;u
 #bars i b{display:block;height:100%;width:0;background:#fff}
 #tapL,#tapR{position:absolute;top:0;bottom:0;z-index:10}
 #tapL{left:0;width:30%}#tapR{right:0;width:70%}
-#start{position:absolute;inset:0;z-index:30;display:grid;place-items:center;background:#040404;color:#fff;cursor:pointer;text-align:center}
-#start .t{font-family:'Anton';font-size:150px;line-height:1;color:var(--pink)}
-#start .s{font-family:'Gilroy';font-weight:500;font-size:44px;margin-top:40px;opacity:.85}
+#start{position:absolute;inset:0;z-index:30;overflow:hidden;cursor:pointer;background:#EC1F2B;touch-action:none}
+#start .cl svg path{fill:currentColor}
+#start .cta{position:absolute;left:0;right:0;top:1530px;text-align:center;font-family:'Gilroy';font-weight:500;font-size:44px;color:#fff;letter-spacing:.01em;text-shadow:0 2px 18px rgba(0,0,0,.18)}
+#start .cta .arrow{font-size:52px;line-height:1;margin-bottom:14px}
+.rl{display:block;white-space:nowrap}
+.wm{display:inline-block;overflow:hidden;vertical-align:top;padding:0 .06em;margin:0 -.06em}
+.wm>.w{display:inline-block;will-change:transform}
 /* share sheet */
 #sheet{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px}
 #sheet.on{display:flex}
@@ -64,7 +68,7 @@ html,body{height:100%;background:#000;overflow:hidden;-webkit-user-select:none;u
   <div id="screens"></div>
   <div id="bars"></div>
   <div id="tapL"></div><div id="tapR"></div>
-  <div id="start"><div><div class="t">WRAP UP<br>’26</div><div class="s">Tap to start</div></div></div>
+  <div id="start"></div>
 </div></div>
 <div id="sheet"><img alt="Share image"><div class="msg">Making your share image…</div>
   <div class="row"><button class="go" id="doShare">Share</button><button class="go" id="doSave">Save image</button><button class="x" id="doClose">Close</button></div></div>
@@ -110,7 +114,8 @@ function h(html) { const t = document.createElement("template"); t.innerHTML = h
 const svg = (inner, cls = "") => `<svg class="layer ${cls}" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const ctx = document.createElement("canvas").getContext("2d");
-function textW(text, font) { ctx.font = font; return ctx.measureText(text).width; }
+let TRACK = 0;   // px of letter-spacing to include when measuring (used for the story headline)
+function textW(text, font) { ctx.font = font; return ctx.measureText(text).width + TRACK * text.length; }
 function wrap(text, font, maxW) {
   const words = text.trim().split(/\s+/), lines = []; let cur = "";
   for (const w of words) {
@@ -129,6 +134,23 @@ function chunk(arr, n) {
   return out;
 }
 function fitFont(text, font, size, maxW) { const w = textW(text, `${size}px ${font}`); return w > maxW ? Math.floor(size * maxW / w) : size; }
+// ---------- the "rise" text animation (all quotes and captions) ----------
+// Every word sits in its own mask and swipes up from beneath it. Words on the same line rise together
+// (a hair apart, so it stays fluid); lines follow one after another, like the text box rising line by line.
+function riseHTML(lines) {
+  return lines.map(l => `<span class="rl">${l.split(/\s+/).filter(Boolean)
+    .map(w => `<span class="wm"><span class="w">${esc(w)}</span></span>`).join(" ")}</span>`).join("");
+}
+function rise(tl, root, at, { dur = .8, line = .16, word = .025 } = {}) {
+  const ls = [...root.querySelectorAll(".rl")];
+  ls.forEach((l, i) => tl.fromTo(l.querySelectorAll(".w"), { yPercent: 115 },
+    { yPercent: 0, duration: dur, ease: "expo.out", stagger: word }, at + i * line));
+  return at + Math.max(0, ls.length - 1) * line + dur * .7;   // time the last line has settled
+}
+function riseOut(tl, root, at) {
+  [...root.querySelectorAll(".rl")].forEach((l, i) => tl.to(l.querySelectorAll(".w"),
+    { yPercent: -115, duration: .38, ease: "power3.in", stagger: .012 }, at + i * .05));
+}
 const shareBtn = () => `<button class="share">Share this story</button><div class="footer">BELLANAIJA WRPUP’26</div>`;
 
 // camera shake: short random jolts, then settle
@@ -188,26 +210,6 @@ function perspName(text, box, flip) {
 // ---------- screens ----------
 // Each maker returns { el, tl, hold } where hold = the time the screen is fully built (used for share images).
 const R1 = () => `<div class="fill" style="background:var(--red)"></div>${svg(AS.pinkA, "pa")}${svg(AS.pinkB, "pb")}`;
-
-function screen1() {
-  const el = h(`<section class="screen">${R1()}${svg(AS.logo, "logo")}<div class="fill flash" style="background:#fff;opacity:0"></div></section>`);
-  const tl = gsap.timeline();
-  const pa = el.querySelector(".pa"), pb = el.querySelector(".pb"), logo = el.querySelector(".logo"), parts = logo.querySelectorAll("path");
-  gsap.set([pa, pb, logo], { transformOrigin: "540px 960px" });
-  // background shards whip in with a stretch smear, opposite directions
-  tl.from(pa, { x: -1300, y: -500, skewX: 35, scaleX: 1.6, duration: .75, ease: "expo.out" }, 0)
-    .from(pb, { x: 1300, y: 500, skewX: 35, scaleX: 1.6, duration: .75, ease: "expo.out" }, .06)
-  // logo strokes pop in, random order, overshoot
-    .from(parts, { scale: 0, opacity: 0, rotation: () => rand(-50, 50), transformOrigin: "50% 50%",
-      duration: .5, ease: "back.out(2.6)", stagger: { each: .055, from: "random" } }, .35)
-    .fromTo(logo, { scale: .9 }, { scale: 1.06, duration: 2.2, ease: "none" }, .35);
-  boil(tl, parts, 1.0, 1.6, 2.5);
-  // exit: camera punches through the logo into the tunnel
-  tl.to(logo, { scale: 9, opacity: 0, duration: .5, ease: "expo.in" }, 2.65)
-    .to([pa, pb], { scale: 1.8, rotation: 12, duration: .5, ease: "expo.in" }, 2.65)
-    .fromTo(el.querySelector(".flash"), { opacity: 0 }, { opacity: .85, duration: .08, ease: "none" }, 3.07);
-  return { el, tl, hold: 1.6, dur: 3.15 };
-}
 
 function tunnelScreen(withPhoto) {
   const el = h(`<section class="screen">${R1()}<div class="fill tun"></div>
@@ -283,45 +285,30 @@ function quoteScreen(lines, variant) {
   const name = P.name.toLowerCase(), ssz = fitFont(name, "Gloriant", 433, 960);
   const top = green ? 783 : 752, boxH = 928;
   const qTop = top + Math.max(0, (QPER - lines.length) * 150 / 2);
-  const lineHTML = green
-    ? lines.map(l => `<span class="qline"><span>${esc(l)}</span></span>`).join("")
-    : lines.map(l => `<span class="qline" style="overflow:visible">${l.split(" ").map(w => `<span class="word">${esc(w)} </span>`).join("")}</span>`).join("");
   const el = h(`<section class="screen"><div class="fill" style="background:${green ? "var(--green)" : "var(--red)"}"></div>
     ${svg(green ? AS.rays5 : AS.rays6, "rays")}
     <div class="fill cam">
       <div class="abs script nm" style="left:0;width:1080px;top:${(green ? 505 : 528) - 320}px;height:640px;display:flex;align-items:center;justify-content:center;font-size:${ssz}px;color:${green ? "var(--yellow)" : "var(--hotpink)"}">${esc(name)}</div>
-      <div class="quote anton" style="top:${qTop}px">${lineHTML}</div>
+      <div class="quote anton" style="top:${qTop}px">${riseHTML(lines)}</div>
     </div>${shareBtn()}</section>`);
   const tl = gsap.timeline();
-  const rays = el.querySelector(".rays"), origin = green ? "540px 405px" : "540px 1564px";
+  const rays = el.querySelector(".rays"), origin = green ? "540px 405px" : "540px 1564px", quote = el.querySelector(".quote");
   const words = lines.join(" ").split(/\s+/).length;
   const read = 1.6 + words * .26;
-  if (green) {
-    // sunburst spins open, quote lines rise through masks with a skew
+  if (green) {   // sunburst spins open
     tl.fromTo(rays, { scale: 0, rotation: -140 }, { scale: 1, rotation: 0, duration: 1.3, ease: "expo.out", transformOrigin: origin }, 0)
-      .to(rays, { rotation: 30, duration: 12, ease: "none", transformOrigin: origin }, 1.3)
-      .fromTo(el.querySelector(".nm"), { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 1, ease: "power2.inOut" }, .25)
-      .from(el.querySelectorAll(".qline>span"), { yPercent: 118, skewY: 9, duration: .85, ease: "expo.out", stagger: .12 }, .75);
-    const built = .75 + lines.length * .12 + .6;
-    popButton(tl, el, built - .2);
-    const end = built + read;
-    tl.to(el.querySelectorAll(".qline>span"), { yPercent: -118, skewY: -6, duration: .4, ease: "power3.in", stagger: .04 }, end)
-      .to(rays, { scale: 0, duration: .45, ease: "expo.in", transformOrigin: origin }, end);
-    return { el, tl, hold: built, dur: end + .5 };
+      .to(rays, { rotation: 30, duration: 12, ease: "none", transformOrigin: origin }, 1.3);
+  } else {       // rays rise from below
+    tl.fromTo(rays, { y: 700, rotation: 120 }, { y: 0, rotation: 0, duration: 1.2, ease: "expo.out", transformOrigin: origin }, 0)
+      .to(rays, { rotation: -25, duration: 12, ease: "none", transformOrigin: origin }, 1.2);
   }
-  // red: BRING THE NOISE — words slam in one by one, then the frame shakes
-  const ws = el.querySelectorAll(".word");
-  tl.fromTo(rays, { y: 700, rotation: 120 }, { y: 0, rotation: 0, duration: 1.2, ease: "expo.out", transformOrigin: origin }, 0)
-    .to(rays, { rotation: -25, duration: 12, ease: "none", transformOrigin: origin }, 1.2)
-    .fromTo(el.querySelector(".nm"), { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: .9, ease: "power2.inOut" }, .2)
-    .from(ws, { scale: 2.8, opacity: 0, rotation: () => rand(-10, 10), duration: .32, ease: "back.out(2.2)", stagger: .085 }, .6);
-  const built = .6 + ws.length * .085 + .3;
-  shake(tl, el.querySelector(".cam"), built - .1, 10, 5);
-  popButton(tl, el, built);
+  tl.fromTo(el.querySelector(".nm"), { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 1, ease: "power2.inOut" }, .25);
+  const built = rise(tl, quote, .7);
+  popButton(tl, el, built - .1);
   const end = built + read;
-  tl.to(ws, { scale: 0, opacity: 0, duration: .3, ease: "power3.in", stagger: { each: .02, from: "end" } }, end)
-    .to(rays, { y: 700, duration: .45, ease: "expo.in" }, end);
-  return { el, tl, hold: built + .3, dur: end + .5 };
+  riseOut(tl, quote, end);
+  tl.to(rays, green ? { scale: 0, duration: .45, ease: "expo.in", transformOrigin: origin } : { y: 700, duration: .45, ease: "expo.in" }, end);
+  return { el, tl, hold: built + .2, dur: end + .55 };
 }
 
 // Story pages (screen 7). Overflowing body text continues on duplicate frames with "…".
@@ -330,19 +317,19 @@ function storyPages() {
   const lines = wrap(P.story, BFONT, BMAX - 40);   // leave room for the "…" joins
   const pages = chunk(lines, BPER);
   return pages.map((ls, i) => () => {
-    let t = ls.join(" ");
-    if (i > 0) t = "…" + t;
-    if (i < pages.length - 1) t = t.replace(/[\s.,;:]+$/, "") + "…";
-    return storyScreen(t, i);
+    ls = ls.slice();
+    if (i > 0) ls[0] = "…" + ls[0];
+    if (i < pages.length - 1) ls[ls.length - 1] = ls[ls.length - 1].replace(/[\s.,;:]+$/, "") + "…";
+    return storyScreen(ls, i);
   });
 }
-function storyScreen(body, page) {
-  const titleWords = P.storyTitle.split(/\s+/).map(w => `<span class="word">${esc(w)} </span>`).join("");
+function storyScreen(bodyLines, page) {
+  TRACK = -2.25; const tLines = wrap(P.storyTitle, "700 45px 'Eurostile Ext'", 870); TRACK = 0;
   const el = h(`<section class="screen">${svg(AS.s7bg, "bg7")}${svg(AS.panel7, "panel")}${svg(AS.logo7, "logo")}
     <div class="photo" style="left:200px;top:273px;width:681px;height:1087px"><img src="${P.photo2}"></div>
-    <div class="abs txt" style="left:80px;top:1448px;width:920px;display:flex;flex-direction:column;align-items:center">
-      <div class="euro ttl" style="width:920px;text-align:center;color:#fff;font-size:45px;line-height:50px;letter-spacing:-.025em">${titleWords}</div>
-      <div class="gilroy body" style="margin-top:27px;width:813px;text-align:center;color:#fff;font-size:24px;line-height:40px">${esc(body)}</div></div>
+    <div class="abs txt" style="left:106px;top:1448px;width:870px;display:flex;flex-direction:column;align-items:center">
+      <div class="euro ttl" style="width:870px;text-align:center;color:#fff;font-size:45px;line-height:50px;letter-spacing:-.05em">${riseHTML(tLines)}</div>
+      <div class="gilroy body" style="margin-top:27px;width:813px;text-align:center;color:#fff;font-size:24px;line-height:40px">${riseHTML(bodyLines)}</div></div>
     ${shareBtn()}</section>`);
   const tl = gsap.timeline();
   const bg = el.querySelector(".bg7"), logo = el.querySelector(".logo"), parts = logo.querySelectorAll("path");
@@ -359,19 +346,19 @@ function storyScreen(body, page) {
     tl.fromTo(img, { scale: 1.08 }, { scale: 1, duration: 5, ease: "power2.out" }, 0);
   }
   const t0 = fresh ? .85 : .1;
-  tl.from(el.querySelectorAll(".ttl .word"), { x: 240, skewX: -38, opacity: 0, duration: .65, ease: "expo.out", stagger: .045 }, t0)
-    .from(el.querySelector(".body"), { y: 40, opacity: 0, duration: .7, ease: "power3.out" }, t0 + .45);
+  const tEnd = rise(tl, el.querySelector(".ttl"), t0);
+  const built = rise(tl, el.querySelector(".body"), tEnd - .25, { dur: .7, line: .13, word: .012 });
   boil(tl, parts, 1.2, 6, 2);
-  const built = t0 + 1.2;
-  popButton(tl, el, built - .3);
-  const words = (P.storyTitle + " " + body).split(/\s+/).length;
-  return { el, tl, hold: built, dur: built + 2 + words * .22, story: true };
+  popButton(tl, el, built - .2);
+  const words = (P.storyTitle + " " + bodyLines.join(" ")).split(/\s+/).length;
+  const end = built + 2 + words * .22;
+  riseOut(tl, el.querySelector(".txt"), end - .45);
+  return { el, tl, hold: built + .15, dur: end, story: true };
 }
 
 // ---------- the running order ----------
 let ITEMS = [];
 const buildItems = () => ITEMS = [
-  screen1,
   () => tunnelScreen(false),
   () => tunnelScreen(true),
   screen4,
@@ -437,7 +424,7 @@ async function openShare() {
     let photoH = 1145, fs = 24;
     const col = shot.el.querySelector(".txt");
     const fitIt = () => {
-      card.style.height = photoH + "px"; col.style.top = (273 + photoH + 70) + "px";
+      card.style.height = photoH + "px"; col.style.top = (273 + photoH + 73) + "px";
       body.style.fontSize = fs + "px"; body.style.lineHeight = Math.round(fs * 1.65) + "px";
       return col.offsetTop + col.offsetHeight <= 1790;
     };
@@ -464,7 +451,60 @@ $("#doShare").onclick = async () => {
 
 // ---------- start ----------
 const fontsReady = Promise.all(["142px Anton", "100px Gloriant", "500 24px Gilroy", "700 40px Gilroy", "700 45px 'Eurostile Ext'"].map(f => document.fonts.load(f))).then(setup);
-$("#start").addEventListener("click", async () => { await fontsReady; gsap.to("#start", { opacity: 0, duration: .3, onComplete: () => $("#start").remove() }); show(0); });
+// The logo page is the start screen: it cycles through the colour pairs until the viewer taps or swipes up.
+const PAIRS = [["#EC1F2B", "#FF0076"], ["#005CFF", "#00E7FF"], ["#FF6701", "#AD27E5"], ["#05A524", "#FDE600"], ["#9169FF", "#2500AD"]];
+const startEl = $("#start");
+let startTL = null, cycleCall = null, started = false;
+function startScreen() {
+  startEl.innerHTML = `<div class="cols fill"></div>${svg(AS.logo, "logo")}
+    <div class="cta"><div class="arrow">↑</div>Tap or swipe up to start</div><div class="fill flash" style="background:#fff;opacity:0"></div>`;
+  const cols = startEl.querySelector(".cols"), logo = startEl.querySelector(".logo"), parts = logo.querySelectorAll("path");
+  gsap.set(logo, { transformOrigin: "540px 960px" });
+  startTL = gsap.timeline();
+  startTL.from(parts, { scale: 0, opacity: 0, rotation: () => rand(-50, 50), transformOrigin: "50% 50%",
+      duration: .5, ease: "back.out(2.6)", stagger: { each: .055, from: "random" } }, .35)
+    .from(".cta", { yPercent: 120, opacity: 0, duration: .7, ease: "expo.out" }, 1.1);
+  gsap.to(".cta .arrow", { y: -14, duration: .55, ease: "sine.inOut", yoyo: true, repeat: -1 });
+  // stop-motion "boil" on the logo, forever
+  gsap.to(parts, { x: () => rand(-2.5, 2.5), y: () => rand(-2.5, 2.5), rotation: () => rand(-1, 1), transformOrigin: "50% 50%",
+    duration: .125, ease: "steps(1)", repeat: -1, repeatRefresh: true, delay: 1.2 });
+  let k = 0;
+  const cycle = () => {
+    const [bg, fg] = PAIRS[k % PAIRS.length], first = k === 0, dir = k % 2 ? -1 : 1;
+    const layer = h(`<div class="fill cl" style="background:${bg};color:${fg}">${svg(AS.pinkA, "pa")}${svg(AS.pinkB, "pb")}</div>`);
+    cols.appendChild(layer);
+    const pa = layer.querySelector(".pa"), pb = layer.querySelector(".pb");
+    gsap.set([pa, pb], { transformOrigin: "540px 960px" });
+    const t = gsap.timeline();
+    if (!first) t.fromTo(layer, { clipPath: "circle(0% at 540px 960px)" }, { clipPath: "circle(120% at 540px 960px)", duration: .6, ease: "expo.inOut" }, 0)
+      .fromTo(logo, { scale: 1.12 }, { scale: 1, duration: .7, ease: "back.out(2)" }, .3);
+    t.from(pa, { x: -1300 * dir, y: -500, skewX: 35 * dir, scaleX: 1.6, duration: .75, ease: "expo.out" }, first ? 0 : .15)
+     .from(pb, { x: 1300 * dir, y: 500, skewX: 35 * dir, scaleX: 1.6, duration: .75, ease: "expo.out" }, first ? .06 : .21)
+     .to([pa, pb], { rotation: 4 * dir, scale: 1.04, duration: 1.4, ease: "sine.inOut" }, .9)
+     .add(() => { while (cols.children.length > 2) cols.firstChild.remove(); });
+    k++; cycleCall = gsap.delayedCall(1.7, cycle);
+  };
+  cycle();
+}
+async function begin() {
+  if (started) return; started = true;
+  await fontsReady;
+  cycleCall && cycleCall.kill();
+  const logo = startEl.querySelector(".logo"), cols = startEl.querySelector(".cols");
+  // exit: camera punches through the logo into the tunnel
+  gsap.timeline({ onComplete: () => { gsap.killTweensOf(startEl.querySelectorAll("*")); startEl.remove(); } })
+    .to(".cta", { yPercent: -80, opacity: 0, duration: .3, ease: "power3.in" }, 0)
+    .to(logo, { scale: 9, opacity: 0, duration: .5, ease: "expo.in" }, 0)
+    .to(cols, { scale: 1.8, rotation: 12, duration: .5, ease: "expo.in", transformOrigin: "540px 960px" }, 0)
+    .to(startEl.querySelector(".flash"), { opacity: .9, duration: .08, ease: "none" }, .42)
+    .add(() => show(0), .5)
+    .to(startEl, { opacity: 0, duration: .25 }, .5);
+}
+let sy = null;
+startEl.addEventListener("pointerdown", e => { sy = e.clientY; });
+startEl.addEventListener("pointerup", e => { if (sy !== null) begin(); sy = null; });   // a tap or an upward swipe both start
+startEl.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+startScreen();
 // debug / review: ?s=3&t=1.5 jumps to screen 3 at 1.5s and pauses
 window.WRAP = { show, get items() { return ITEMS; }, get cur() { return cur; },
   at: async (s, t) => { await fontsReady; $("#start") && $("#start").remove(); show(s); cur.tl.seek(t, false).pause(); await new Promise(r => setTimeout(r, 250)); return s + "@" + t; } };
