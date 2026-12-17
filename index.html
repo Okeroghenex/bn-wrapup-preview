@@ -344,9 +344,10 @@ function storyScreen(bodyLines, page, last) {
   const bg = el.querySelector(".bg7"), logo = el.querySelector(".logo"), parts = logo.querySelectorAll("path");
   const card = el.querySelector(".photo"), img = card.querySelector("img");
   const fresh = page === 0;
-  gsap.set(bg, { transformOrigin: "540px 960px" });
+  // the background art stops just short of the right edge; it rests at 106% so no red sliver shows
+  gsap.set(bg, { transformOrigin: "540px 960px", scale: 1.06 });
   if (fresh) {
-    tl.from(bg, { scale: 1.25, rotation: -6, duration: 1.4, ease: "expo.out" }, 0)
+    tl.fromTo(bg, { scale: 1.3, rotation: -6 }, { scale: 1.06, rotation: 0, duration: 1.4, ease: "expo.out" }, 0)
       .from(el.querySelector(".panel"), { y: 650, skewY: -8, duration: .9, ease: "expo.out" }, .15)
       .from(parts, { scale: 0, opacity: 0, rotation: () => rand(-50, 50), transformOrigin: "50% 50%", duration: .45, ease: "back.out(2.6)", stagger: { each: .05, from: "random" } }, .3)
       .fromTo(card, { yPercent: 45, rotation: 7, clipPath: "inset(100% 0 0 0)" }, { yPercent: 0, rotation: 0, clipPath: "inset(0% 0 0 0)", duration: 1.1, ease: "expo.out" }, .2)
